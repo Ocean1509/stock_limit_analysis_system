@@ -284,22 +284,42 @@ pending → active → filled
 - `invalid_price`：限价非法
 - `missing_data`：当日无行情
 - `delisted`：已退市
+- `liquidity`：超过单日成交量占比上限
 
 ### 6.4 撮合规则（日频）
+
+**统一前置闸门（所有订单类型，按顺序）**
+
+1. 无 bar / 停牌 / 退市 → 拒单（`missing_data` / `suspended` / `delisted`）。
+2. 买入：`open >= limit_up` 时，市价单直接拒单；限价单转入“盘中开板”判断（见下）。
+3. 卖出：`open <= limit_down` 时，市价单直接拒单；限价单转入“盘中开板”判断。
+4. 流动性上限：`qty > floor(bar.volume × max_participation_rate / lot_size) × lot_size` 时，按配置拒单或裁剪（`liquidity`）。
+5. T+1 可卖数量、整手、现金/持仓校验。
 
 **市价单**
 
 - 默认成交价 = 下一根 bar 的 `open`；可配置为 `vwap`（`amount/volume`）或 `close`。
 - 滑点：`slippage.mode=bps` 时买价 × (1 + bps/10000)，卖价 × (1 - bps/10000)；`ticks` 模式按 0.01 元跳动。
-- 开盘价达到涨停（买）或跌停（卖）→ 拒单；可配置 `retry_next_day`。
+- 开盘一字涨停（买）/跌停（卖）→ 拒单；可配置 `retry_next_day`。
 
 **限价单（保守）**
+
+开盘未触发涨跌停闸门时：
 
 - 买单：若 `open <= limit_price`，按 `open` 成交；否则若 `low < limit_price`，按 `limit_price` 成交；否则不成交。
 - 卖单：若 `open >= limit_price`，按 `open` 成交；否则若 `high > limit_price`，按 `limit_price` 成交；否则不成交。
 - `low == limit_price` / `high == limit_price` 不算穿过（保守）。
-- 未成交按 `tif` 保留或过期；每日重新校验涨跌停、停牌、T+1。
-- v1 不做部分成交，按全成/不成。
+
+开盘一字涨停（买）/跌停（卖）时：
+
+- 只在盘中开板时成交：买 `low < limit_price` 且 `limit_price <= limit_up` → 按 `limit_price` 成交；卖 `high > limit_price` 且 `limit_price >= limit_down` → 按 `limit_price` 成交。
+- 全天封死（买 `low >= limit_up` / 卖 `high <= limit_down`）→ 不成交。
+- `limit_price > limit_up`（买）或 `< limit_down`（卖）→ 拒单 `invalid_price`（可配置改为裁剪到涨跌停价）。
+
+其他：
+
+- 未成交按 `tif` 保留或过期；每日重新校验涨跌停、停牌、T+1、流动性。
+- v1 不做部分成交，按全成/不成；流动性裁剪是下单前调整数量，不算部分成交。
 
 **处理顺序**
 
@@ -328,9 +348,13 @@ pending → active → filled
 在除权日开盘前，按上一交易日收盘持仓处理：
 
 - **现金分红**：`cash += qty × cash_ps`（税前），并把该笔分红挂到对应 lot 上，卖出时按持有期补扣税。
-- **送股/转增**：`qty += qty × (stocks_ps + reserve_ps)`；新增股份继承原 lot 的买入日。
+- **送股**：`shares += floor(qty × stocks_ps)`；按面值 1 元/股计入该 lot 的红利税基（卖出时按持有期扣），新增股份继承原 lot 的买入日。
+- **转增**：`shares += floor(qty × reserve_ps)`；资本公积转增不计红利税，新增股份继承原 lot 的买入日。
+- **零股**：不足 1 股的部分舍去并记录；因送转产生的零股允许**一次性全部卖出**（不受 100 股整手限制）。
+- **到账与可卖日**：优先用 `divid_stock_market_date`（红股上市日），缺失时用 `divid_operate_date`；送转股份不是买入，不受 T+1 锁定。
 - **配股**：v1 不支持，数据也缺失；报告中提示该局限。
 - **除权日不改价格**：不复权价自然回落，账户通过现金和股数变化保持净值连续。
+- **除权日遇停牌/非交易日**：顺延到该股票下一个有 bar 的交易日开盘前处理。
 
 ### 7.3 红利税（专业口径）
 
@@ -338,9 +362,27 @@ pending → active → filled
 - 1 个月 < 持股 ≤ 1 年：10%
 - > 1 年：0%
 - 默认在**卖出时**按 lot 的实际持有期补扣（更接近券商实务）；可配置 `at_ex_date` 在除权日按当时持有期计提。
-- 公式：`tax = Σ lot.dividend_received × rate(sell_date - lot.buy_date)`
+- 税基 = 现金分红（税前）+ 送股面值（转增不计）。
+- 公式：`tax = Σ lot.taxable_dividend_basis × rate(sell_date - lot.buy_date)`
+- **未卖出的 lot 不计提**：NAV 为税前口径；报告额外给出 memo 指标 `unrealized_dividend_tax_liability`。
+- **部分卖出**：按卖出数量比例分摊税基，剩余 lot 保留买入日和剩余税基；不做“首次卖出一次性扣完”。
 
-### 7.4 净值
+### 7.4 退市处理
+
+- 配置 `delisting.policy`，默认 `liquidate_last_close`。
+- 默认：在 `out_date` 前最后一个有 bar 的交易日，按当日 `close` 强制卖出全部剩余股份，正常计费并加滑点。
+- 若最后一日停牌、跌停封死或无有效价格：按最后有效 `close` 估值并标记 `forced_writeoff`，在报告中列为限制；可选 `write_off_zero` 做压力测试。
+- `freeze` 仅用于研究对比，不作为默认。
+- 退市不产生“未来函数”：只使用 `out_date` 之前的数据。
+
+### 7.5 停牌、缺失数据与估值
+
+- `tradestatus=0` 或 `volume=0`：当日不可交易，估值沿用**最后一个有效收盘价**。
+- bar 缺失/被 ETL 隔离：同样沿用最后有效收盘价，并记录 `stale_days`；超过 `max_stale_days_warn`（默认 20）在报告中告警。
+- 停牌期间不做涨跌停撮合，也不产生成交。
+- 若从未有过有效收盘价（极端情况）：按成本估值并标记，不静默归零。
+
+### 7.6 净值
 
 ```
 NAV_t = cash_t + Σ (qty_i × close_raw_i,t)
@@ -370,6 +412,11 @@ execution:
   clip_to_cash: false
   retry_limit_up: false
   tif_default: day
+
+liquidity:
+  enabled: true
+  max_participation_rate: 0.1       # 单日成交量占比上限
+  action: reject                    # reject | cap
 
 costs:
   commission:
@@ -401,10 +448,19 @@ corporate_actions:
   dividend_tax_mode: at_sell        # at_sell | at_ex_date
   reinvest_dividends: false
 
+delisting:
+  policy: liquidate_last_close      # liquidate_last_close | write_off_zero | freeze
+  apply_costs: true
+
+valuation:
+  carry_forward: true               # 停牌/缺数据沿用最后有效收盘价
+  max_stale_days_warn: 20
+
 universe:
   include_st: true
   exclude_delisted: false           # 回测中必须包含当时未退市的股票
   min_listing_days: 0
+  allow_odd_lot_full_sell: true     # 送转零股可一次性全部卖出
 
 benchmark:
   code: sh.000300
@@ -426,6 +482,15 @@ benchmark:
 limit_up   = ROUND_HALF_UP(preclose × (1 + pct), 2)
 limit_down = ROUND_HALF_UP(preclose × (1 - pct), 2)
 ```
+
+**`preclose` 的口径已用真实数据验证**：除权日的 `preclose` 就是交易所除权参考价，不是上一日原始收盘价。
+
+- `sh.600000`：2026-07-15 收盘 9.31，现金分红 0.42 → 07-16 `preclose = 8.89 = 9.31 - 0.42`
+- `sh.603709`：2026-07-22 收盘 12.21，现金 0.08 + 转增 0.30 → 07-23 `preclose = 9.33 ≈ (12.21 - 0.08) / 1.30`
+
+因此涨跌停直接使用 `preclose`，**不根据分红表重算参考价**。ETL 阶段做一次 QA：用分红表重算参考价，若与 `preclose` 偏差 > 0.02 元则记录告警（不阻断回测）。
+
+`divid_operate_date` 是除权除息日；若该日停牌或非交易日，公司行为顺延到下一个有 bar 的交易日。
 
 新股无涨跌停期（主板/创业板/科创板规则不同）v1 用配置近似，报告中标注。
 
@@ -492,10 +557,27 @@ CREATE TABLE bt_runs (
   config_json TEXT NOT NULL,
   config_hash TEXT NOT NULL,
   data_version TEXT NOT NULL,
+  signal_hash TEXT NOT NULL,
   status TEXT NOT NULL,              -- pending/running/done/failed
   error TEXT,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   finished_at TEXT
+);
+
+-- run 启动时把本次消费的信号复制成快照，保证信号表后续变化不影响复现
+CREATE TABLE bt_run_signals (
+  run_id TEXT NOT NULL,
+  signal_id TEXT NOT NULL,
+  strategy_id TEXT NOT NULL,
+  ts TEXT NOT NULL,
+  code TEXT NOT NULL,
+  side TEXT NOT NULL,
+  qty INTEGER NOT NULL,
+  order_type TEXT NOT NULL,
+  limit_price REAL,
+  tif TEXT NOT NULL,
+  tif_days INTEGER,
+  PRIMARY KEY (run_id, signal_id)
 );
 
 CREATE TABLE bt_orders (
@@ -545,6 +627,7 @@ CREATE TABLE bt_positions_daily (
   close REAL NOT NULL,
   market_value REAL NOT NULL,
   unrealized_pnl REAL NOT NULL,
+  stale_days INTEGER DEFAULT 0,      -- 停牌/缺数据沿用旧价的交易日数
   PRIMARY KEY (run_id, date, code)
 );
 
@@ -659,6 +742,9 @@ v1 的 run 默认同步执行；后续可接 Celery 异步。
 | 自研引擎 bug | 结果不可信 | 单元/集成/golden + 不变量测试 |
 | 13GB SQLite 性能 | 回测慢 | Parquet/DuckDB，一次性 ETL |
 | 3 条坏数据 | 个别日期缺失 | ETL 隔离并记录 |
+| 退市持仓按最后收盘价处理 | 可能高估或低估终值 | 默认 `liquidate_last_close`，报告标注 `forced_writeoff`；可切换 `write_off_zero` 压力测试 |
+| 流动性上限是近似 | 大单成交仍可能偏乐观 | 默认 10% 日成交量参与率，报告统计流动性拒单 |
+| 未卖出分红税不计提 | NAV 为税前口径 | 报告给出 `unrealized_dividend_tax_liability` memo |
 
 ---
 
@@ -686,3 +772,27 @@ v1 的 run 默认同步执行；后续可接 Celery 异步。
 8. v1 不做参数批量优化，但 CLI 支持配置覆盖，外部脚本可循环。
 9. 报告 v1 只出 JSON + CLI 摘要，HTML 后续。
 10. API 与 CLI 共用同一 service 层，API 是薄封装。
+11. 退市默认在最后有效收盘价强制卖出；停牌/跌停无法成交时按最后价估值并标记 `forced_writeoff`。
+12. 限价单在开盘涨跌停时允许“盘中开板”成交；全天封死不成交。
+13. 涨跌停直接使用 `preclose`（除权日已是参考价），不重算；ETL 做偏差 QA。
+14. 未卖出 lot 不计提红利税，NAV 为税前口径，报告给 memo 指标。
+15. 送股按面值计入税基，转增不计税；送转零股允许整笔卖出。
+16. 每次 run 复制信号快照并记录 `signal_hash`，信号表后续变化不影响复现。
+17. 流动性默认启用 10% 日成交量参与率，超限拒单。
+
+---
+
+## 17. 评审记录（2026-12-12）
+
+独立 reviewer 从“拿到文档就要排计划”的视角提出 8 个问题，处理结果：
+
+| # | 问题 | 结论 | 落点 |
+|---|---|---|---|
+| 1 | 退市时仍持有的仓位怎么处理 | 默认最后有效收盘价强制卖出；无法成交则按最后价估值并标记；可配置 `write_off_zero`/`freeze` | §7.4、§8 |
+| 2 | 涨跌停闸门与限价成交规则冲突 | 闸门对所有订单类型生效；开盘涨跌停时，限价单只在盘中开板时成交，全天封死不成交 | §6.4 |
+| 3 | 除权日 `preclose` 是不是参考价 | 已用真实数据验证：是。直接使用 `preclose`，不重算 | §8 |
+| 4 | 未卖出 lot 的红利税怎么算 | 不计提，NAV 为税前；部分卖出按比例分摊税基，剩余 lot 保留买入日 | §7.3 |
+| 5 | 送股/转增的税、取整、可卖日、零股 | 送股按面值计税、转增不计税；向下取整；优先按红股上市日到账；零股可整笔卖出 | §7.2 |
+| 6 | 停牌/缺数据时怎么估值 | 沿用最后有效收盘价，记录 `stale_days`，超 20 日告警；停牌不撮合 | §7.5、§10 |
+| 7 | 是否快照本次消费的信号 | 是。`bt_run_signals` + `signal_hash`，信号表 append-only | §10 |
+| 8 | v1 是否完全不做流动性约束 | 默认启用 10% 日成交量参与率，超限拒单；可关闭并标注局限 | §6.4、§8 |
