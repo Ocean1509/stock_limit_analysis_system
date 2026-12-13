@@ -157,31 +157,147 @@ class AkShareCollector(DataCollector):
 
                     limit_data.append(limit_record)
             
-            # 也可以获取跌停板池数据，但需要先检查函数是否存在
-            if hasattr(ak, 'stock_dt_pool_em'):
-                dt_pool_df = ak.stock_dt_pool_em(date=date_str)
-                
-                if not dt_pool_df.empty:
-                    for _, row in dt_pool_df.iterrows():
-                        stock_symbol = row.get('代码', '')
-                        
-                        # 如果指定了特定股票代码，则只返回匹配的数据
-                        if symbol and stock_symbol != symbol:
-                            continue
+            # 尝试获取跌停板池数据 - 使用专门的跌停股票池接口
+            dt_pool_df = None
+            try:
+                # 优先使用 stock_zt_pool_dtgc_em 接口（跌停股票池）
+                if hasattr(ak, 'stock_zt_pool_dtgc_em'):
+                    dt_pool_df = ak.stock_zt_pool_dtgc_em(date=date_str)
+                    
+                    if not dt_pool_df.empty:
+                        self.logger.info(f"从东财跌停股票池获取到 {len(dt_pool_df)} 条跌停数据")
+                        for _, row in dt_pool_df.iterrows():
+                            stock_symbol = row.get('代码', '')
                             
-                        limit_record = {
-                            'symbol': stock_symbol,
-                            'name': row.get('名称', ''),
-                            'date': start_date,  # 使用传入的日期
-                            'close': float(row.get('最新价', 0)) if pd.notna(row.get('最新价', 0)) else 0.0,
-                            'change_percent': float(row.get('涨跌幅', 0)) if pd.notna(row.get('涨跌幅', 0)) else 0.0,
-                            'turnover': float(row.get('成交额', 0)) if pd.notna(row.get('成交额', 0)) else 0.0,
-                            'volume': int(float(row.get('成交量', 0))) if pd.notna(row.get('成交量', 0)) else 0,
-                            'limit_type': 'down',  # 跌停板池中都是跌停股票
-                            'limit_reason': '达到跌停板限制',
-                            'dt_board_num': int(row.get('连板数', 0)) if pd.notna(row.get('连板数', 0)) else 0,
-                        }
-                        limit_data.append(limit_record)
+                            # 如果指定了特定股票代码，则只返回匹配的数据
+                            if symbol and stock_symbol != symbol:
+                                continue
+                                
+                            limit_record = {
+                                'symbol': stock_symbol,
+                                'name': row.get('名称', ''),
+                                'date': start_date,  # 使用传入的日期
+                                'close': float(row.get('最新价', 0)) if pd.notna(row.get('最新价', 0)) else 0.0,
+                                'change_percent': float(row.get('涨跌幅', 0)) if pd.notna(row.get('涨跌幅', 0)) else 0.0,
+                                'turnover': float(row.get('成交额', 0)) if pd.notna(row.get('成交额', 0)) else 0.0,
+                                'volume': int(float(row.get('成交量', 0))) if pd.notna(row.get('成交量', 0)) else 0,
+                                'limit_type': 'down',  # 跌停股票池中都是跌停股票
+                                'limit_reason': row.get('涨停原因', '') if '涨停原因' in row.index else '达到跌停板限制',
+                                'dt_board_num': int(row.get('连板数', 0)) if pd.notna(row.get('连板数', 0)) else 0,
+                            }
+                            limit_data.append(limit_record)
+                    else:
+                        self.logger.warning(f"东财跌停股票池接口返回空数据，尝试备选方案")
+                        # 尝试备选接口 stock_dt_pool_em
+                        try:
+                            if hasattr(ak, 'stock_dt_pool_em'):
+                                dt_pool_df_backup = ak.stock_dt_pool_em(date=date_str)
+                                if not dt_pool_df_backup.empty:
+                                    self.logger.info(f"从备选跌停板池获取到 {len(dt_pool_df_backup)} 条跌停数据")
+                                    for _, row in dt_pool_df_backup.iterrows():
+                                        stock_symbol = row.get('代码', '')
+                                        
+                                        # 如果指定了特定股票代码，则只返回匹配的数据
+                                        if symbol and stock_symbol != symbol:
+                                            continue
+                                            
+                                        limit_record = {
+                                            'symbol': stock_symbol,
+                                            'name': row.get('名称', ''),
+                                            'date': start_date,  # 使用传入的日期
+                                            'close': float(row.get('最新价', 0)) if pd.notna(row.get('最新价', 0)) else 0.0,
+                                            'change_percent': float(row.get('涨跌幅', 0)) if pd.notna(row.get('涨跌幅', 0)) else 0.0,
+                                            'turnover': float(row.get('成交额', 0)) if pd.notna(row.get('成交额', 0)) else 0.0,
+                                            'volume': int(float(row.get('成交量', 0))) if pd.notna(row.get('成交量', 0)) else 0,
+                                            'limit_type': 'down',  # 跌停板池中都是跌停股票
+                                            'limit_reason': '达到跌停板限制',
+                                            'dt_board_num': int(row.get('连板数', 0)) if pd.notna(row.get('连板数', 0)) else 0,
+                                        }
+                                        limit_data.append(limit_record)
+                                else:
+                                    # 尝试通过其他方式获取跌停数据
+                                    try:
+                                        # 尝试使用沪深A股实时行情获取可能的跌停股票
+                                        stock_zh_a_spot_df = ak.stock_zh_a_spot_em()
+                                        if not stock_zh_a_spot_df.empty:
+                                            # 筛选可能跌停的股票（根据涨跌幅判断）
+                                            # 对于主板股票，跌停通常是-10%，对于科创板和创业板，跌停是-20%
+                                            # 为了更准确，我们使用略低于理论跌停幅度的阈值
+                                            limit_down_stocks_main = stock_zh_a_spot_df[
+                                                (stock_zh_a_spot_df['涨跌幅'] <= -9.4) &  # 略微放宽标准以捕捉接近跌停的股票
+                                                (stock_zh_a_spot_df['涨跌幅'] >= -10.0)      # 主板跌停标准
+                                            ]
+
+                                            # 对于科创板和创业板的-20%跌停
+                                            limit_down_stocks_20 = stock_zh_a_spot_df[
+                                                (stock_zh_a_spot_df['涨跌幅'] <= -19.4) &
+                                                (stock_zh_a_spot_df['涨跌幅'] >= -20.0)
+                                            ]
+
+                                            # 合并跌停股票
+                                            all_limit_down_stocks = pd.concat([limit_down_stocks_main, limit_down_stocks_20]).drop_duplicates()
+
+                                            if not all_limit_down_stocks.empty:
+                                                self.logger.info(f"通过备选方案发现 {len(all_limit_down_stocks)} 可能的跌停股票")
+                                                for _, row in all_limit_down_stocks.iterrows():
+                                                    stock_symbol = row.get('代码', '')
+
+                                                    # 如果指定了特定股票代码，则只返回匹配的数据
+                                                    if symbol and stock_symbol != symbol:
+                                                        continue
+
+                                                    limit_record = {
+                                                        'symbol': stock_symbol,
+                                                        'name': row.get('名称', ''),
+                                                        'date': start_date,
+                                                        'close': float(row.get('最新价', 0)) if pd.notna(row.get('最新价', 0)) else 0.0,
+                                                        'change_percent': float(row.get('涨跌幅', 0)) if pd.notna(row.get('涨跌幅', 0)) else 0.0,
+                                                        'turnover': float(row.get('成交额', 0)) if pd.notna(row.get('成交额', 0)) else 0.0,
+                                                        'volume': int(float(row.get('成交量', 0))) if pd.notna(row.get('成交量', 0)) else 0,
+                                                        'limit_type': 'down',
+                                                        'limit_reason': '达到跌停板限制(备选数据源)',
+                                                        'dt_board_num': 1,  # 默认值
+                                                    }
+                                                    limit_data.append(limit_record)
+                                            else:
+                                                self.logger.info("备选方案未发现明显的跌停股票")
+                                    except Exception as backup_e2:
+                                        self.logger.warning(f"备选方案失败: {str(backup_e2)}")
+                        except Exception as backup_e:
+                            self.logger.warning(f"备选跌停池接口也失败: {str(backup_e)}")
+                else:
+                    self.logger.warning("AKShare中未找到跌停股票池接口，尝试备选方案")
+                    # 尝试 stock_dt_pool_em 接口
+                    if hasattr(ak, 'stock_dt_pool_em'):
+                        try:
+                            dt_pool_df_backup = ak.stock_dt_pool_em(date=date_str)
+                            if not dt_pool_df_backup.empty:
+                                self.logger.info(f"从备选跌停板池获取到 {len(dt_pool_df_backup)} 条跌停数据")
+                                for _, row in dt_pool_df_backup.iterrows():
+                                    stock_symbol = row.get('代码', '')
+                                    
+                                    # 如果指定了特定股票代码，则只返回匹配的数据
+                                    if symbol and stock_symbol != symbol:
+                                        continue
+                                        
+                                    limit_record = {
+                                        'symbol': stock_symbol,
+                                        'name': row.get('名称', ''),
+                                        'date': start_date,  # 使用传入的日期
+                                        'close': float(row.get('最新价', 0)) if pd.notna(row.get('最新价', 0)) else 0.0,
+                                        'change_percent': float(row.get('涨跌幅', 0)) if pd.notna(row.get('涨跌幅', 0)) else 0.0,
+                                        'turnover': float(row.get('成交额', 0)) if pd.notna(row.get('成交额', 0)) else 0.0,
+                                        'volume': int(float(row.get('成交量', 0))) if pd.notna(row.get('成交量', 0)) else 0,
+                                        'limit_type': 'down',  # 跌停板池中都是跌停股票
+                                        'limit_reason': '达到跌停板限制',
+                                        'dt_board_num': int(row.get('连板数', 0)) if pd.notna(row.get('连板数', 0)) else 0,
+                                    }
+                                    limit_data.append(limit_record)
+                        except Exception as e_backup:
+                            self.logger.warning(f"备选跌停池接口调用失败: {str(e_backup)}")
+            except Exception as e:
+                self.logger.warning(f"东财跌停股票池接口调用失败: {str(e)}，尝试备选方案")
+                # 记录错误但继续执行
             
             # 将获取的数据存储到数据库
             self.store_limit_data_to_db(limit_data)
@@ -353,6 +469,8 @@ class AkShareCollector(DataCollector):
                     result.append(sector_info)
                 
                 self.logger.info(f"成功获取同花顺{len(result)} 个行业板块信息")
+                # 获取数据后自动存储到数据库
+                self.save_industry_sector_data_to_db(result)
                 return result
             else:
                 self.logger.warning("未能获取到行业板块数据，尝试其他方法")
@@ -400,6 +518,8 @@ class AkShareCollector(DataCollector):
                         result.append(sector_info)
                     
                     self.logger.info(f"通过东财接口成功获取 {len(result)} 个行业板块信息")
+                    # 获取数据后自动存储到数据库
+                    self.save_industry_sector_data_to_db(result)
                     return result
             except Exception as em_e:
                 self.logger.warning(f"东财行业板块接口也失败: {em_e}")
@@ -496,48 +616,9 @@ class AkShareCollector(DataCollector):
             List[Dict]: 概念板块列表，每个元素包含板块代码、名称等信息
         """
         try:
-            # 尝试使用同花顺概念板块汇总接口（这个接口提供更丰富的数据，且更稳定）
+            # 尝试使用东财的概念板块名称接口作为主接口
             from datetime import datetime  # 确保datetime可用
             try:
-                concept_df = ak.stock_board_concept_summary_ths()
-                
-                if not concept_df.empty:
-                    result = []
-                    current_date = datetime.now().strftime('%Y-%m-%d')  # 预先生成日期字符串
-                    for _, row in concept_df.iterrows():
-                        
-                        sector_info = {
-                            '日期': str(row.get('日期', '')),  # 与接口返回保持一致
-                            '概念名称': row.get('概念名称', ''),
-                            '驱动事件': row.get('驱动事件', ''),
-                            '龙头股': row.get('龙头股', ''),
-                            '成分股数量': row.get('成分股数量', 0),  # 与接口返回保持一致
-                            'request_date': current_date,  # 当前请求日期
-                            'sector_code': '',  # 同花顺汇总接口没有板块代码
-                            'sector_name': row.get('概念名称', ''),
-                            'cons_num': row.get('成分股数量', 0),
-                            'change_percent': 0.0,  # 同花顺汇总接口没有涨跌幅
-                            'up_count': 0,  # 同花顺汇总接口没有上涨家数
-                            'down_count': 0,  # 同花顺汇总接口没有下跌家数
-                            'turnover_rate': 0.0,  # 同花顺汇总接口没有换手率
-                            'leader_stock': row.get('龙头股', ''),
-                            'leader_change': 0.0,  # 同花顺汇总接口没有龙头股涨跌幅
-                            'total_mv': '',  # 同花顺汇总接口没有总市值
-                            'day': str(row.get('日期', ''))
-                        }
-                        result.append(sector_info)
-                    
-                    self.logger.info(f"成功获取 {len(result)} 个概念板块信息")
-                    return result
-                else:
-                    self.logger.warning("未能获取到概念板块数据，尝试其他方法")
-                    
-            except Exception as ths_e:
-                self.logger.warning(f"同花顺概念板块汇总接口失败: {ths_e}")
-            
-            # 尝试使用东财的概念板块名称接口作为主接口
-            try:
-                from datetime import datetime  # 在异常处理内部导入datetime
                 self.logger.info("尝试使用东财概念板块接口")
                 concept_df = ak.stock_board_concept_name_em()
                 
@@ -568,118 +649,59 @@ class AkShareCollector(DataCollector):
                             'leader_stock': row.get('领涨股票', ''),  # 领涨股票
                             'leader_change': row.get('领涨股票-涨跌幅', 0.0),  # 领涨股票涨跌幅
                             'total_mv': row.get('总市值', ''),  # 总市值
-                            'day': ''
+                            'day': '',
+                            'drive_event': ''  # 东财接口没有驱动事件字段
                         }
                         result.append(sector_info)
                     
                     self.logger.info(f"通过东财接口成功获取 {len(result)} 个概念板块信息")
+                    # 获取数据后自动存储到数据库
+                    self.save_concept_sector_data_to_db(result)
                     return result
             except Exception as em_e:
-                self.logger.warning(f"东财概念板块接口也失败: {em_e}")
+                self.logger.warning(f"东财概念板块接口失败: {em_e}")
             
-            # 再尝试使用同花顺基础名称接口作为备选
+            # 如果东财接口失败，尝试使用同花顺概念板块汇总接口作为备选
             try:
-                self.logger.info("尝试使用同花顺概念板块基础接口")
-                concept_df = ak.stock_board_concept_name_ths()
+                concept_df = ak.stock_board_concept_summary_ths()
                 
                 if not concept_df.empty:
                     result = []
+                    current_date = datetime.now().strftime('%Y-%m-%d')  # 预先生成日期字符串
                     for _, row in concept_df.iterrows():
+                        
                         sector_info = {
-                            '日期': '',  # 同花顺基础接口没有日期
-                            '概念名称': row.get('name', ''),  # 同花顺基础接口没有概念名称字段，用name代替
-                            '驱动事件': '',  # 同花顺基础接口没有驱动事件
-                            '龙头股': '',  # 同花顺基础接口没有龙头股
-                            '成分股数量': 0,  # 同花顺基础接口没有成分股数量
-                            '排名': 0,  # 同花顺基础接口没有排名
-                            '板块名称': row.get('name', ''),  # 同花顺基础接口没有板块名称字段，用name代替
-                            '板块代码': row.get('code', ''),  # 同花顺基础接口没有板块代码字段，用code代替
-                            '最新价': 0.0,  # 同花顺基础接口没有最新价
-                            '涨跌额': 0.0,  # 同花顺基础接口没有涨跌额
-                            '涨跌幅': 0.0,  # 同花顺基础接口没有涨跌幅
-                            '总市值': '',  # 同花顺基础接口没有总市值
-                            '换手率': 0.0,  # 同花顺基础接口没有换手率
-                            '上涨家数': 0,  # 同花顺基础接口没有上涨家数
-                            '下跌家数': 0,  # 同花顺基础接口没有下跌家数
-                            '领涨股票': '',  # 同花顺基础接口没有领涨股票
-                            '领涨股票-涨跌幅': 0.0,  # 同花顺基础接口没有领涨股票涨跌幅
-                            'request_date': datetime.now().strftime('%Y-%m-%d'),  # 当前请求日期
-                            'sector_code': row.get('code', ''),
-                            'sector_name': row.get('name', ''),
-                            'cons_num': 0,  # 同花顺基础接口没有成份个数
-                            'change_percent': 0.0,  # 同花顺基础接口没有涨跌幅
-                            'up_count': 0,  # 同花顺基础接口没有上涨家数
-                            'down_count': 0,  # 同花顺基础接口没有下跌家数
-                            'turnover_rate': 0.0,  # 同花顺基础接口没有换手率
-                            'leader_stock': '',  # 同花顺基础接口没有领涨股票
-                            'leader_change': 0.0,  # 同花顺基础接口没有领涨股票涨跌幅
-                            'total_mv': '',  # 同花顺基础接口没有总市值
-                            'day': ''
+                            '日期': str(row.get('日期', '')),  # 与接口返回保持一致
+                            '概念名称': row.get('概念名称', ''),
+                            '驱动事件': row.get('驱动事件', ''),
+                            '龙头股': row.get('龙头股', ''),
+                            '成分股数量': row.get('成分股数量', 0),  # 与接口返回保持一致
+                            'request_date': current_date,  # 当前请求日期
+                            'sector_code': '',  # 同花顺汇总接口没有板块代码
+                            'sector_name': row.get('概念名称', ''),
+                            'cons_num': row.get('成分股数量', 0),
+                            'change_percent': 0.0,  # 同花顺汇总接口没有涨跌幅
+                            'up_count': 0,  # 同花顺汇总接口没有上涨家数
+                            'down_count': 0,  # 同花顺汇总接口没有下跌家数
+                            'turnover_rate': 0.0,  # 同花顺汇总接口没有换手率
+                            'leader_stock': row.get('龙头股', ''),
+                            'leader_change': 0.0,  # 同花顺汇总接口没有龙头股涨跌幅
+                            'total_mv': '',  # 同花顺汇总接口没有总市值
+                            'day': str(row.get('日期', '')),
+                            'drive_event': row.get('驱动事件', '')
                         }
                         result.append(sector_info)
                     
-                    self.logger.info(f"通过同花顺基础接口成功获取 {len(result)} 个概念板块信息")
+                    self.logger.info(f"通过同花顺接口成功获取 {len(result)} 个概念板块信息")
+                    # 获取数据后自动存储到数据库
+                    self.save_concept_sector_data_to_db(result)
                     return result
-            except Exception as name_e:
-                self.logger.warning(f"同花顺基础接口也失败: {name_e}")
+                else:
+                    self.logger.warning("未能获取到概念板块数据，尝试其他方法")
+                    
+            except Exception as ths_e:
+                self.logger.warning(f"同花顺概念板块汇总接口失败: {ths_e}")
             
-            # 再尝试使用其他可能的接口
-            try:
-                self.logger.info("尝试使用概念板块历史接口")
-                # 使用概念板块汇总数据
-                import datetime
-                today = datetime.date.today()
-                date_str = today.strftime("%Y%m%d")
-                
-                # 尝试获取概念板块历史数据（如果可用）
-                concept_hist_df = ak.stock_board_concept_hist_em(
-                    period="daily",
-                    start_date=date_str,
-                    end_date=date_str,
-                    adjust=""
-                )
-                
-                if not concept_hist_df.empty:
-                    result = []
-                    for _, row in concept_hist_df.iterrows():
-                        sector_info = {
-                            '日期': str(row.get('日期', '')),  # 概念板块历史接口有日期
-                            '概念名称': row.get('板块名称', ''),  # 概念板块历史接口没有概念名称字段，用板块名称代替
-                            '驱动事件': '',  # 概念板块历史接口没有驱动事件
-                            '龙头股': row.get('领涨股票', ''),  # 概念板块历史接口有领涨股票
-                            '成分股数量': row.get('公司家数', 0),  # 概念板块历史接口有公司家数
-                            '排名': 0,  # 概念板块历史接口没有排名
-                            '板块名称': row.get('板块名称', ''),  # 概念板块历史接口有板块名称
-                            '板块代码': row.get('板块代码', ''),  # 概念板块历史接口有板块代码
-                            '最新价': row.get('收盘', 0.0) if '收盘' in row else row.get('最新价', 0.0),  # 概念板块历史接口有收盘价或最新价
-                            '涨跌额': 0.0,  # 概念板块历史接口没有涨跌额
-                            '涨跌幅': row.get('涨跌幅', 0.0),  # 概念板块历史接口有涨跌幅
-                            '总市值': row.get('总市值', ''),  # 概念板块历史接口有总市值
-                            '换手率': row.get('换手率', 0.0),  # 概念板块历史接口有换手率
-                            '上涨家数': row.get('上涨家数', 0),  # 概念板块历史接口有上涨家数
-                            '下跌家数': row.get('下跌家数', 0),  # 概念板块历史接口有下跌家数
-                            '领涨股票': row.get('领涨股票', ''),  # 概念板块历史接口有领涨股票
-                            '领涨股票-涨跌幅': row.get('领涨股票涨跌幅', 0.0),  # 概念板块历史接口有领涨股票涨跌幅
-                            'request_date': datetime.now().strftime('%Y-%m-%d'),  # 当前请求日期
-                            'sector_code': row.get('板块代码', ''),
-                            'sector_name': row.get('板块名称', ''),
-                            'cons_num': row.get('公司家数', 0),  # 概念板块历史接口有公司家数
-                            'change_percent': row.get('涨跌幅', 0.0),  # 概念板块历史接口有涨跌幅
-                            'up_count': row.get('上涨家数', 0),  # 概念板块历史接口有上涨家数
-                            'down_count': row.get('下跌家数', 0),  # 概念板块历史接口有下跌家数
-                            'turnover_rate': row.get('换手率', 0.0),  # 概念板块历史接口有换手率
-                            'leader_stock': row.get('领涨股票', ''),  # 概念板块历史接口有领涨股票
-                            'leader_change': row.get('领涨股票涨跌幅', 0.0),  # 概念板块历史接口有领涨股票涨跌幅
-                            'total_mv': row.get('总市值', ''),  # 概念板块历史接口有总市值
-                            'day': row.get('日期', '')
-                        }
-                        result.append(sector_info)
-                    
-                    self.logger.info(f"通过概念板块历史接口成功获取 {len(result)} 个概念板块信息")
-                    return result
-            except Exception as hist_e:
-                self.logger.warning(f"概念板块历史接口失败: {hist_e}")
-        
         except Exception as e:
             self.logger.error(f"获取概念板块数据时发生异常: {str(e)}")
         
@@ -877,6 +899,7 @@ class AkShareCollector(DataCollector):
                         
                 if not fund_flow_df.empty:
                     for _, row in fund_flow_df.iterrows():
+                        print(row)
                         # 确保日期是字符串格式
                         date_str = str(row.get('日期', datetime.now().strftime('%Y-%m-%d')))
                         fund_flow_record = {

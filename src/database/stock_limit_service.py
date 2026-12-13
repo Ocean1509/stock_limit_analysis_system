@@ -14,7 +14,8 @@ import logging
 from .models import (
     StockLimitUpData, StockLimitDownData, StockLimitCombinedData,
     StockBasicInfo, StockLimitStatistics, ConceptPlateLimitStatistics,
-    IndustrySectorData, ConceptSectorData
+    IndustrySectorData, ConceptSectorData,
+    IndustryFundFlowRank, ConceptFundFlowRank, RegionFundFlowRank
 )
 
 
@@ -189,35 +190,18 @@ class StockLimitDataService:
                     
                     if existing_record:
                         # 如果存在，则更新数据
-                        existing_record.seq_num = data.get('seq_num', data.get('序号', 0))
-                        existing_record.change_percent = self._safe_decimal(data.get('change_percent', data.get('涨跌幅', 0.0)))
-                        existing_record.total_volume = self._safe_decimal(data.get('total_volume', data.get('总成交量', 0.0)))
-                        existing_record.total_turnover = self._safe_decimal(data.get('total_turnover', data.get('总成交额', 0.0)))
-                        existing_record.net_inflow = self._safe_decimal(data.get('net_inflow', data.get('净流入', 0.0)))
-                        existing_record.up_count = data.get('up_count', data.get('上涨家数', 0))
-                        existing_record.down_count = data.get('down_count', data.get('下跌家数', 0))
-                        existing_record.turnover_rate = self._safe_decimal(data.get('turnover_rate', data.get('换手率', 0.0)))
                         existing_record.leader_stock = data.get('leader_stock', data.get('领涨股', ''))
-                        existing_record.leader_stock_price = self._safe_decimal(data.get('leader_stock_price', data.get('领涨股-最新价', 0.0)))
-                        existing_record.leader_stock_change = self._safe_decimal(data.get('leader_change', data.get('领涨股-涨跌幅', 0.0)))
-                        existing_record.request_date = request_date
+                        existing_record.cons_num = data.get('cons_num', data.get('成分股数量', 0))
+                        existing_record.drive_event = data.get('drive_event', data.get('驱动事件', ''))
+                        existing_record.data_date = data_date
                         # 注意：不要更新 created_at，只更新 updated_at
                     else:
                         # 如果不存在，则插入新数据
                         sector_record = IndustrySectorData(
                             sector_name=sector_name,
-                            seq_num=data.get('seq_num', data.get('序号', 0)),
-                            change_percent=self._safe_decimal(data.get('change_percent', data.get('涨跌幅', 0.0))),
-                            total_volume=self._safe_decimal(data.get('total_volume', data.get('总成交量', 0.0))),
-                            total_turnover=self._safe_decimal(data.get('total_turnover', data.get('总成交额', 0.0))),
-                            net_inflow=self._safe_decimal(data.get('net_inflow', data.get('净流入', 0.0))),
-                            up_count=data.get('up_count', data.get('上涨家数', 0)),
-                            down_count=data.get('down_count', data.get('下跌家数', 0)),
-                            turnover_rate=self._safe_decimal(data.get('turnover_rate', data.get('换手率', 0.0))),
                             leader_stock=data.get('leader_stock', data.get('领涨股', '')),
-                            leader_stock_price=self._safe_decimal(data.get('leader_stock_price', data.get('领涨股-最新价', 0.0))),
-                            leader_stock_change=self._safe_decimal(data.get('leader_change', data.get('领涨股-涨跌幅', 0.0))),
-                            request_date=request_date,
+                            cons_num=data.get('cons_num', data.get('成分股数量', 0)),
+                            drive_event=data.get('drive_event', data.get('驱动事件', '')),
                             data_date=data_date
                         )
                         self.db.add(sector_record)
@@ -231,36 +215,18 @@ class StockLimitDataService:
                     if existing_record:
                         # 如果存在，则更新数据
                         existing_record.sector_name = sector_name
-                        existing_record.seq_num = data.get('seq_num', data.get('序号', 0))
-                        existing_record.change_percent = self._safe_decimal(data.get('change_percent', data.get('涨跌幅', 0.0)))
-                        existing_record.total_volume = self._safe_decimal(data.get('total_volume', data.get('总成交量', 0.0)))
-                        existing_record.total_turnover = self._safe_decimal(data.get('total_turnover', data.get('总成交额', 0.0)))
-                        existing_record.net_inflow = self._safe_decimal(data.get('net_inflow', data.get('净流入', 0.0)))
-                        existing_record.up_count = data.get('up_count', data.get('上涨家数', 0))
-                        existing_record.down_count = data.get('down_count', data.get('下跌家数', 0))
-                        existing_record.turnover_rate = self._safe_decimal(data.get('turnover_rate', data.get('换手率', 0.0)))
                         existing_record.leader_stock = data.get('leader_stock', data.get('领涨股', ''))
-                        existing_record.leader_stock_price = self._safe_decimal(data.get('leader_stock_price', data.get('领涨股-最新价', 0.0)))
-                        existing_record.leader_stock_change = self._safe_decimal(data.get('leader_change', data.get('领涨股-涨跌幅', 0.0)))
-                        existing_record.request_date = request_date
+                        existing_record.cons_num = data.get('cons_num', data.get('成分股数量', 0))
+                        existing_record.drive_event = data.get('drive_event', data.get('驱动事件', ''))
                         existing_record.data_date = data_date
                         # 注意：不要更新 created_at，只更新 updated_at
                     else:
                         # 如果不存在，则插入新数据
                         sector_record = ConceptSectorData(
                             sector_name=sector_name,
-                            seq_num=data.get('seq_num', data.get('序号', 0)),
-                            change_percent=self._safe_decimal(data.get('change_percent', data.get('涨跌幅', 0.0))),
-                            total_volume=self._safe_decimal(data.get('total_volume', data.get('总成交量', 0.0))),
-                            total_turnover=self._safe_decimal(data.get('total_turnover', data.get('总成交额', 0.0))),
-                            net_inflow=self._safe_decimal(data.get('net_inflow', data.get('净流入', 0.0))),
-                            up_count=data.get('up_count', data.get('上涨家数', 0)),
-                            down_count=data.get('down_count', data.get('下跌家数', 0)),
-                            turnover_rate=self._safe_decimal(data.get('turnover_rate', data.get('换手率', 0.0))),
                             leader_stock=data.get('leader_stock', data.get('领涨股', '')),
-                            leader_stock_price=self._safe_decimal(data.get('leader_stock_price', data.get('领涨股-最新价', 0.0))),
-                            leader_stock_change=self._safe_decimal(data.get('leader_change', data.get('领涨股-涨跌幅', 0.0))),
-                            request_date=request_date,
+                            cons_num=data.get('cons_num', data.get('成分股数量', 0)),
+                            drive_event=data.get('drive_event', data.get('驱动事件', '')),
                             data_date=data_date
                         )
                         self.db.add(sector_record)
@@ -558,26 +524,17 @@ class StockLimitDataService:
         """
         try:
             records = self.db.query(IndustrySectorData).filter(
-                IndustrySectorData.request_date == request_date
-            ).order_by(IndustrySectorData.seq_num).all()
+                IndustrySectorData.data_date == request_date
+            ).order_by(IndustrySectorData.cons_num.desc()).all()
             
             result = []
             for record in records:
                 result.append({
                     'id': record.id,
                     'sector_name': record.sector_name,
-                    'seq_num': record.seq_num,
-                    'change_percent': float(record.change_percent) if record.change_percent else None,
-                    'total_volume': float(record.total_volume) if record.total_volume else None,
-                    'total_turnover': float(record.total_turnover) if record.total_turnover else None,
-                    'net_inflow': float(record.net_inflow) if record.net_inflow else None,
-                    'up_count': record.up_count,
-                    'down_count': record.down_count,
-                    'turnover_rate': float(record.turnover_rate) if record.turnover_rate else None,
                     'leader_stock': record.leader_stock,
-                    'leader_stock_price': float(record.leader_stock_price) if record.leader_stock_price else None,
-                    'leader_stock_change': float(record.leader_stock_change) if record.leader_stock_change else None,
-                    'request_date': record.request_date,
+                    'cons_num': record.cons_num,
+                    'drive_event': record.drive_event,
                     'data_date': record.data_date,
                     'created_at': record.created_at,
                     'updated_at': record.updated_at
@@ -601,26 +558,17 @@ class StockLimitDataService:
         """
         try:
             records = self.db.query(ConceptSectorData).filter(
-                ConceptSectorData.request_date == request_date
-            ).order_by(ConceptSectorData.seq_num).all()
+                ConceptSectorData.data_date == request_date
+            ).order_by(ConceptSectorData.cons_num.desc()).all()
             
             result = []
             for record in records:
                 result.append({
                     'id': record.id,
                     'sector_name': record.sector_name,
-                    'seq_num': record.seq_num,
-                    'change_percent': float(record.change_percent) if record.change_percent else None,
-                    'total_volume': float(record.total_volume) if record.total_volume else None,
-                    'total_turnover': float(record.total_turnover) if record.total_turnover else None,
-                    'net_inflow': float(record.net_inflow) if record.net_inflow else None,
-                    'up_count': record.up_count,
-                    'down_count': record.down_count,
-                    'turnover_rate': float(record.turnover_rate) if record.turnover_rate else None,
                     'leader_stock': record.leader_stock,
-                    'leader_stock_price': float(record.leader_stock_price) if record.leader_stock_price else None,
-                    'leader_stock_change': float(record.leader_stock_change) if record.leader_stock_change else None,
-                    'request_date': record.request_date,
+                    'cons_num': record.cons_num,
+                    'drive_event': record.drive_event,
                     'data_date': record.data_date,
                     'created_at': record.created_at,
                     'updated_at': record.updated_at
@@ -631,3 +579,171 @@ class StockLimitDataService:
         except Exception as e:
             self.logger.error(f"查询概念板块数据失败: {str(e)}")
             return []
+
+    def save_industry_fund_flow_rank(self, fund_flow_data_list: List[Dict[str, Any]]) -> bool:
+        """
+        保存行业板块资金流排名数据
+        
+        Args:
+            fund_flow_data_list: 行业板块资金流数据列表
+            
+        Returns:
+            bool: 保存是否成功
+        """
+        try:
+            if not fund_flow_data_list:
+                return True  # 如果没有数据，直接返回成功
+            
+            # 获取数据日期，用于清空当天数据
+            data_date = fund_flow_data_list[0].get('data_date', datetime.now().date())
+            if isinstance(data_date, str):
+                from datetime import datetime as dt_module
+                if len(data_date) == 10:  # YYYY-MM-DD format
+                    data_date = dt_module.strptime(data_date, '%Y-%m-%d').date()
+                else:
+                    data_date = dt_module.now().date()
+            elif isinstance(data_date, datetime):
+                data_date = data_date.date()
+            
+            # 先清空当天的数据，避免重复
+            self.db.query(IndustryFundFlowRank).filter(
+                IndustryFundFlowRank.data_date == data_date
+            ).delete(synchronize_session=False)
+            
+            # 插入新数据
+            for data in fund_flow_data_list:
+                fund_flow_record = IndustryFundFlowRank(
+                    sector_name=data.get('sector_name', data.get('行业板块名称', '')),
+                    change_percent=self._safe_decimal(data.get('change_percent', data.get('涨跌幅', 0))),
+                    net_inflow=int(data.get('net_inflow', data.get('净流入', 0))) if data.get('net_inflow', data.get('净流入', 0)) is not None else 0,
+                    total_inflow=int(data.get('total_inflow', data.get('总流入', 0))) if data.get('total_inflow', data.get('总流入', 0)) is not None else 0,
+                    total_outflow=int(data.get('total_outflow', data.get('总流出', 0))) if data.get('total_outflow', data.get('总流出', 0)) is not None else 0,
+                    lead_stock=data.get('lead_stock', data.get('领涨股票代码', '')),
+                    lead_stock_name=data.get('lead_stock_name', data.get('领涨股票名称', '')),
+                    stock_count=int(data.get('stock_count', data.get('成分股数量', 0))) if data.get('stock_count', data.get('成分股数量', 0)) is not None else 0,
+                    avg_change=self._safe_decimal(data.get('avg_change', data.get('平均涨跌幅', 0))),
+                    data_date=data_date
+                )
+                
+                self.db.add(fund_flow_record)
+            
+            self.db.commit()
+            self.logger.info(f"成功保存 {len(fund_flow_data_list)} 条行业板块资金流数据")
+            return True
+            
+        except Exception as e:
+            self.db.rollback()
+            self.logger.error(f"保存行业板块资金流数据失败: {str(e)}")
+            return False
+
+    def save_concept_fund_flow_rank(self, fund_flow_data_list: List[Dict[str, Any]]) -> bool:
+        """
+        保存概念板块资金流排名数据
+        
+        Args:
+            fund_flow_data_list: 概念板块资金流数据列表
+            
+        Returns:
+            bool: 保存是否成功
+        """
+        try:
+            if not fund_flow_data_list:
+                return True  # 如果没有数据，直接返回成功
+            
+            # 获取数据日期，用于清空当天数据
+            data_date = fund_flow_data_list[0].get('data_date', datetime.now().date())
+            if isinstance(data_date, str):
+                from datetime import datetime as dt_module
+                if len(data_date) == 10:  # YYYY-MM-DD format
+                    data_date = dt_module.strptime(data_date, '%Y-%m-%d').date()
+                else:
+                    data_date = dt_module.now().date()
+            elif isinstance(data_date, datetime):
+                data_date = data_date.date()
+            
+            # 先清空当天的数据，避免重复
+            self.db.query(ConceptFundFlowRank).filter(
+                ConceptFundFlowRank.data_date == data_date
+            ).delete(synchronize_session=False)
+            
+            # 插入新数据
+            for data in fund_flow_data_list:
+                fund_flow_record = ConceptFundFlowRank(
+                    sector_name=data.get('sector_name', data.get('概念板块名称', '')),
+                    change_percent=self._safe_decimal(data.get('change_percent', data.get('涨跌幅', 0))),
+                    net_inflow=int(data.get('net_inflow', data.get('净流入', 0))) if data.get('net_inflow', data.get('净流入', 0)) is not None else 0,
+                    total_inflow=int(data.get('total_inflow', data.get('总流入', 0))) if data.get('total_inflow', data.get('总流入', 0)) is not None else 0,
+                    total_outflow=int(data.get('total_outflow', data.get('总流出', 0))) if data.get('total_outflow', data.get('总流出', 0)) is not None else 0,
+                    lead_stock=data.get('lead_stock', data.get('领涨股票代码', '')),
+                    lead_stock_name=data.get('lead_stock_name', data.get('领涨股票名称', '')),
+                    stock_count=int(data.get('stock_count', data.get('成分股数量', 0))) if data.get('stock_count', data.get('成分股数量', 0)) is not None else 0,
+                    avg_change=self._safe_decimal(data.get('avg_change', data.get('平均涨跌幅', 0))),
+                    data_date=data_date
+                )
+                
+                self.db.add(fund_flow_record)
+            
+            self.db.commit()
+            self.logger.info(f"成功保存 {len(fund_flow_data_list)} 条概念板块资金流数据")
+            return True
+            
+        except Exception as e:
+            self.db.rollback()
+            self.logger.error(f"保存概念板块资金流数据失败: {str(e)}")
+            return False
+
+    def save_region_fund_flow_rank(self, fund_flow_data_list: List[Dict[str, Any]]) -> bool:
+        """
+        保存地域板块资金流排名数据
+        
+        Args:
+            fund_flow_data_list: 地域板块资金流数据列表
+            
+        Returns:
+            bool: 保存是否成功
+        """
+        try:
+            if not fund_flow_data_list:
+                return True  # 如果没有数据，直接返回成功
+            
+            # 获取数据日期，用于清空当天数据
+            data_date = fund_flow_data_list[0].get('data_date', datetime.now().date())
+            if isinstance(data_date, str):
+                from datetime import datetime as dt_module
+                if len(data_date) == 10:  # YYYY-MM-DD format
+                    data_date = dt_module.strptime(data_date, '%Y-%m-%d').date()
+                else:
+                    data_date = dt_module.now().date()
+            elif isinstance(data_date, datetime):
+                data_date = data_date.date()
+            
+            # 先清空当天的数据，避免重复
+            self.db.query(RegionFundFlowRank).filter(
+                RegionFundFlowRank.data_date == data_date
+            ).delete(synchronize_session=False)
+            
+            # 插入新数据
+            for data in fund_flow_data_list:
+                fund_flow_record = RegionFundFlowRank(
+                    region_name=data.get('region_name', data.get('地域名称', '')),
+                    change_percent=self._safe_decimal(data.get('change_percent', data.get('涨跌幅', 0))),
+                    net_inflow=int(data.get('net_inflow', data.get('净流入', 0))) if data.get('net_inflow', data.get('净流入', 0)) is not None else 0,
+                    total_inflow=int(data.get('total_inflow', data.get('总流入', 0))) if data.get('total_inflow', data.get('总流入', 0)) is not None else 0,
+                    total_outflow=int(data.get('total_outflow', data.get('总流出', 0))) if data.get('total_outflow', data.get('总流出', 0)) is not None else 0,
+                    lead_stock=data.get('lead_stock', data.get('领涨股票代码', '')),
+                    lead_stock_name=data.get('lead_stock_name', data.get('领涨股票名称', '')),
+                    stock_count=int(data.get('stock_count', data.get('成分股数量', 0))) if data.get('stock_count', data.get('成分股数量', 0)) is not None else 0,
+                    avg_change=self._safe_decimal(data.get('avg_change', data.get('平均涨跌幅', 0))),
+                    data_date=data_date
+                )
+                
+                self.db.add(fund_flow_record)
+            
+            self.db.commit()
+            self.logger.info(f"成功保存 {len(fund_flow_data_list)} 条地域板块资金流数据")
+            return True
+            
+        except Exception as e:
+            self.db.rollback()
+            self.logger.error(f"保存地域板块资金流数据失败: {str(e)}")
+            return False

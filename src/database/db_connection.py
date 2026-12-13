@@ -10,6 +10,7 @@ from contextlib import contextmanager
 import os
 from typing import Optional, Generator, Any
 from .models import Base
+from .fund_flow_models import Base as FundFlowBase
 from ..config.database_config import DatabaseConfig
 
 
@@ -52,6 +53,7 @@ class DatabaseManager:
         """
         try:
             Base.metadata.create_all(bind=self.engine)
+            FundFlowBase.metadata.create_all(bind=self.engine)
             print("数据库表创建成功")
         except SQLAlchemyError as e:
             print(f"数据库初始化失败: {e}")

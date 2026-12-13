@@ -41,6 +41,7 @@ dev = [
     "pytest-asyncio==0.21.1",
     "pytest-cov==4.1.0",
     "black==23.11.0",
+    "ruff==0.17.7",
     "flake8==6.1.0",
     "mypy==1.7.1",
     "pre-commit==3.5.0",
@@ -55,6 +56,15 @@ include = ["src*"]
 line-length = 88
 target-version = ['py311']
 include = '\.pyi?$'
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+exclude = [".venv", "build", "dist", "web_frontend"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
 
 [tool.mypy]
 python_version = "3.11"

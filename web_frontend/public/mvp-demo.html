@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>资金流向分析系统 - MVP演示</title>
+    <script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            color: #fff;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        header {
+            background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+            padding: 20px 0;
+            margin-bottom: 30px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+        }
+        
+        header h1 {
+            text-align: center;
+            font-size: 28px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        
+        .stat-card {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            padding: 20px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: transform 0.3s, box-shadow 0.3s;
+        }
+        
+        .stat-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+        
+        .stat-card h3 {
+            color: #a0aec0;
+            font-size: 14px;
+            margin-bottom: 10px;
+        }
+        
+        .stat-card .value {
+            font-size: 32px;
+            font-weight: bold;
+            color: #fff;
+        }
+        
+        .stat-card .value.up {
+            color: #48bb78;
+        }
+        
+        .stat-card .value.down {
+            color: #f56565;
+        }
+        
+        .stat-card .value.warning {
+            color: #ed8936;
+        }
+        
+        .main-grid {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 20px;
+        }
+        
+        .card {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 20px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .card-header h2 {
+            font-size: 18px;
+            color: #fff;
+        }
+        
+        .date-picker {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        
+        .date-picker input {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            padding: 8px 12px;
+            color: #fff;
+            font-size: 14px;
+        }
+        
+        .btn {
+            background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            border-radius: 8px;
+            padding: 10px 20px;
+            color: #fff;
+            cursor: pointer;
+            font-size: 14px;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+        
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.1);
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        
+        th, td {
+            padding: 12px 15px;
+            text-align: left;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        }
+        
+        th {
+            color: #a0aec0;
+            font-weight: 500;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        td {
+            font-size: 14px;
+        }
+        
+        tr:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+        
+        .stock-code {
+            color: #667eea;
+            font-weight: 600;
+        }
+        
+        .stock-name {
+            color: #a0aec0;
+            font-size: 12px;
+        }
+        
+        .score {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-weight: 600;
+            font-size: 12px;
+        }
+        
+        .score.high {
+            background: rgba(72, 187, 120, 0.2);
+            color: #48bb78;
+        }
+        
+        .score.medium {
+            background: rgba(237, 137, 54, 0.2);
+            color: #ed8936;
+        }
+        
+        .score.low {
+            background: rgba(245, 101, 101, 0.2);
+            color: #f56565;
+        }
+        
+        .suggestion {
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        
+        .suggestion.buy {
+            background: rgba(72, 187, 120, 0.2);
+            color: #48bb78;
+        }
+        
+        .suggestion.strong-buy {
+            background: rgba(102, 126, 234, 0.2);
+            color: #667eea;
+        }
+        
+        .suggestion.neutral {
+            background: rgba(160, 174, 192, 0.2);
+            color: #a0aec0;
+        }
+        
+        .suggestion.sell {
+            background: rgba(245, 101, 101, 0.2);
+            color: #f56565;
+        }
+        
+        .risk-tag {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        
+        .risk-tag.low {
+            background: rgba(72, 187, 120, 0.2);
+            color: #48bb78;
+        }
+        
+        .risk-tag.medium {
+            background: rgba(237, 137, 54, 0.2);
+            color: #ed8936;
+        }
+        
+        .risk-tag.high {
+            background: rgba(245, 101, 101, 0.2);
+            color: #f56565;
+        }
+        
+        .risk-tag.extreme {
+            background: rgba(220, 53, 69, 0.3);
+            color: #dc3545;
+        }
+        
+        .alert-item {
+            background: rgba(245, 101, 101, 0.1);
+            border-left: 3px solid #f56565;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-radius: 0 8px 8px 0;
+        }
+        
+        .alert-item.medium {
+            background: rgba(237, 137, 54, 0.1);
+            border-left-color: #ed8936;
+        }
+        
+        .alert-item h4 {
+            color: #fff;
+            font-size: 14px;
+            margin-bottom: 8px;
+        }
+        
+        .alert-item p {
+            color: #a0aec0;
+            font-size: 12px;
+            line-height: 1.6;
+        }
+        
+        .chart-container {
+            height: 300px;
+            margin-top: 20px;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #a0aec0;
+        }
+        
+        .loading-spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid rgba(255, 255, 255, 0.1);
+            border-top-color: #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        .empty-state {
+            text-align: center;
+            padding: 40px;
+            color: #a0aec0;
+        }
+        
+        .empty-state h3 {
+            margin-bottom: 10px;
+        }
+        
+        .tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        .tab {
+            padding: 10px 20px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .tab.active {
+            background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+            border-color: transparent;
+        }
+        
+        .tab:hover:not(.active) {
+            background: rgba(255, 255, 255, 0.1);
+        }
+        
+        @media (max-width: 1200px) {
+            .stats-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            .main-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <header>
+            <div class="container">
+                <h1>📈 股票涨跌停资金流向分析系统</h1>
+            </div>
+        </header>
+        
+        <div class="container">
+            <!-- 统计卡片 -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <h3>分析股票数量</h3>
+                    <div class="value">{{ summary.total_stocks || 0 }}</div>
+                </div>
+                <div class="stat-card">
+                    <h3>涨停股票</h3>
+                    <div class="value up">{{ summary.up_limit_count || 0 }}</div>
+                </div>
+                <div class="stat-card">
+                    <h3>跌停股票</h3>
+                    <div class="value down">{{ summary.down_limit_count || 0 }}</div>
+                </div>
+                <div class="stat-card">
+                    <h3>平均综合评分</h3>
+                    <div class="value" :class="getScoreClass(summary.avg_score)">{{ summary.avg_score || 0 }}</div>
+                </div>
+            </div>
+            
+            <!-- 主体内容 -->
+            <div class="main-grid">
+                <!-- 左侧：分析结果表格 -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>📊 资金流向分析结果</h2>
+                        <div class="date-picker">
+                            <input type="date" v-model="selectedDate" @change="loadData">
+                            <button class="btn" @click="loadData">🔍 查询</button>
+                        </div>
+                    </div>
+                    
+                    <!-- 标签页 -->
+                    <div class="tabs">
+                        <div class="tab" :class="{ active: activeTab === 'all' }" @click="activeTab = 'all'">
+                            全部 ({{ filteredStocks.length }})
+                        </div>
+                        <div class="tab" :class="{ active: activeTab === 'up' }" @click="activeTab = 'up'">
+                            涨停 ({{ upStocks.length }})
+                        </div>
+                        <div class="tab" :class="{ active: activeTab === 'down' }" @click="activeTab = 'down'">
+                            跌停 ({{ downStocks.length }})
+                        </div>
+                    </div>
+                    
+                    <!-- 表格 -->
+                    <div v-if="loading" class="loading">
+                        <div class="loading-spinner"></div>
+                        <p>正在加载数据...</p>
+                    </div>
+                    
+                    <div v-else-if="filteredStocks.length === 0" class="empty-state">
+                        <h3>暂无数据</h3>
+                        <p>请选择其他日期或等待数据更新</p>
+                    </div>
+                    
+                    <table v-else>
+                        <thead>
+                            <tr>
+                                <th>股票</th>
+                                <th>涨跌</th>
+                                <th>综合评分</th>
+                                <th>投资建议</th>
+                                <th>主力净流入</th>
+                                <th>风险等级</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="stock in filteredStocks" :key="stock.stock_code">
+                                <td>
+                                    <div class="stock-code">{{ stock.stock_code }}</div>
+                                    <div class="stock-name">{{ stock.stock_name }}</div>
+                                </td>
+                                <td>
+                                    <span :class="['score', stock.limit_direction === 'UP' ? 'high' : 'low']">
+                                        {{ stock.limit_direction === 'UP' ? '涨停' : '跌停' }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="score" :class="getScoreClass(stock.composite_score)">
+                                        {{ stock.composite_score }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="suggestion" :class="getSuggestionClass(stock.investment_suggestion)">
+                                        {{ getSuggestionText(stock.investment_suggestion) }}
+                                    </span>
+                                </td>
+                                <td>{{ formatMoney(stock.main_net_inflow) }}万</td>
+                                <td>
+                                    <span class="risk-tag" :class="stock.risk_level.toLowerCase()">
+                                        {{ stock.risk_level }}
+                                    </span>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                
+                <!-- 右侧：风险预警 -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>⚠️ 风险预警</h2>
+                    </div>
+                    
+                    <div v-if="alerts.length === 0" class="empty-state">
+                        <h3>暂无预警</h3>
+                        <p>当前没有发现高风险股票</p>
+                    </div>
+                    
+                    <div v-else>
+                        <div v-for="(alert, index) in alerts" :key="index" 
+                             class="alert-item" :class="alert.risk_level.toLowerCase()">
+                            <h4>{{ alert.stock_code }} {{ alert.stock_name }}</h4>
+                            <p>{{ alert.risk_description }}</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 图表区域 -->
+            <div class="card" style="margin-top: 20px;">
+                <div class="card-header">
+                    <h2>?? 评分分布统计</h2>
+                </div>
+                <div class="chart-container" ref="chartContainer"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, computed, onMounted, watch } = Vue;
+        
+        createApp({
+            setup() {
+                const selectedDate = ref(new Date().toISOString().split('T')[0]);
+                const loading = ref(false);
+                const stocks = ref([]);
+                const alerts = ref([]);
+                const summary = ref({});
+                const activeTab = ref('all');
+                const chartContainer = ref(null);
+                let chart = null;
+                
+                const API_BASE = 'http://localhost:8000/api/v1';
+                
+                const filteredStocks = computed(() => {
+                    if (activeTab.value === 'all') return stocks.value;
+                    if (activeTab.value === 'up') {
+                        return stocks.value.filter(s => s.limit_direction === 'UP');
+                    }
+                    if (activeTab.value === 'down') {
+                        return stocks.value.filter(s => s.limit_direction === 'DOWN');
+                    }
+                    return stocks.value;
+                });
+                
+                const upStocks = computed(() => {
+                    return stocks.value.filter(s => s.limit_direction === 'UP');
+                });
+                
+                const downStocks = computed(() => {
+                    return stocks.value.filter(s => s.limit_direction === 'DOWN');
+                });
+                
+                const loadData = async () => {
+                    loading.value = true;
+                    try {
+                        const date = selectedDate.value;
+                        
+                        // 获取分析结果
+                        const analysisRes = await axios.get(`${API_BASE}/fund-flow-analysis/${date}`);
+                        if (analysisRes.data.success) {
+                            stocks.value = analysisRes.data.data.map(s => ({
+                                ...s,
+                                composite_score: parseFloat(s.composite_score),
+                                main_net_inflow: parseFloat(s.main_net_inflow)
+                            }));
+                            summary.value = {
+                                total_stocks: analysisRes.data.data.length,
+                                up_limit_count: analysisRes.data.data.filter(s => s.limit_direction === 'UP').length,
+                                down_limit_count: analysisRes.data.data.filter(s => s.limit_direction === 'DOWN').length,
+                                avg_score: analysisRes.data.summary?.avg_composite_score || 0
+                            };
+                        }
+                        
+                        // 获取风险预警
+                        const alertsRes = await axios.get(`${API_BASE}/risk-alerts/${date}`);
+                        alerts.value = alertsRes.data;
+                        
+                        // 更新图表
+                        updateChart();
+                        
+                    } catch (error) {
+                        console.error('加载数据失败:', error);
+                        // 使用模拟数据
+                        stocks.value = getMockData();
+                        summary.value = {
+                            total_stocks: stocks.value.length,
+                            up_limit_count: stocks.value.filter(s => s.limit_direction === 'UP').length,
+                            down_limit_count: stocks.value.filter(s => s.limit_direction === 'DOWN').length,
+                            avg_score: 75.5
+                        };
+                        updateChart();
+                    } finally {
+                        loading.value = false;
+                    }
+                };
+                
+                const updateChart = () => {
+                    if (!chartContainer.value) return;
+                    
+                    if (chart) {
+                        chart.dispose();
+                    }
+                    
+                    chart = echarts.init(chartContainer.value);
+                    
+                    const data = stocks.value.map(s => ({
+                        value: s.composite_score,
+                        name: s.stock_code
+                    }));
+                    
+                    const option = {
+                        backgroundColor: 'transparent',
+                        tooltip: {
+                            trigger: 'item',
+                            formatter: '{b}: {c}分'
+                        },
+                        grid: {
+                            left: '3%',
+                            right: '4%',
+                            bottom: '3%',
+                            containLabel: true
+                        },
+                        xAxis: {
+                            type: 'category',
+                            data: stocks.value.map(s => s.stock_code),
+                            axisLabel: {
+                                color: '#a0aec0',
+                                rotate: 45
+                            },
+                            axisLine: {
+                                lineStyle: {
+                                    color: 'rgba(255,255,255,0.1)'
+                                }
+                            }
+                        },
+                        yAxis: {
+                            type: 'value',
+                            max: 100,
+                            axisLabel: {
+                                color: '#a0aec0'
+                            },
+                            axisLine: {
+                                lineStyle: {
+                                    color: 'rgba(255,255,255,0.1)'
+                                }
+                            },
+                            splitLine: {
+                                lineStyle: {
+                                    color: 'rgba(255,255,255,0.05)'
+                                }
+                            }
+                        },
+                        series: [{
+                            type: 'bar',
+                            data: stocks.value.map(s => ({
+                                value: s.composite_score,
+                                itemStyle: {
+                                    color: s.composite_score >= 80 ? '#48bb78' :
+                                          s.composite_score >= 60 ? '#ed8936' : '#f56565'
+                                }
+                            })),
+                            barWidth: '60%',
+                            label: {
+                                show: true,
+                                position: 'top',
+                                color: '#a0aec0',
+                                fontSize: 10
+                            }
+                        }]
+                    };
+                    
+                    chart.setOption(option);
+                };
+                
+                const getScoreClass = (score) => {
+                    if (score >= 80) return 'up';
+                    if (score >= 60) return 'warning';
+                    return 'down';
+                };
+                
+                const getSuggestionClass = (suggestion) => {
+                    if (suggestion.includes('STRONG_BUY')) return 'strong-buy';
+                    if (suggestion.includes('BUY')) return 'buy';
+                    if (suggestion.includes('SELL')) return 'sell';
+                    return 'neutral';
+                };
+                
+                const getSuggestionText = (suggestion) => {
+                    const map = {
+                        'STRONG_BUY': '强烈买入',
+                        'BUY': '买入',
+                        'NEUTRAL': '持有',
+                        'SELL': '卖出',
+                        'STRONG_SELL': '强烈卖出'
+                    };
+                    return map[suggestion] || suggestion;
+                };
+                
+                const formatMoney = (value) => {
+                    return (value || 0).toFixed(2);
+                };
+                
+                const getMockData = () => {
+                    return [
+                        {
+                            stock_code: '600036',
+                            stock_name: '招商银行',
+                            limit_direction: 'UP',
+                            composite_score: 89.7,
+                            investment_suggestion: 'STRONG_BUY',
+                            main_net_inflow: 2000.8,
+                            risk_level: 'LOW'
+                        },
+                        {
+                            stock_code: '000001',
+                            stock_name: '平安银行',
+                            limit_direction: 'UP',
+                            composite_score: 86.2,
+                            investment_suggestion: 'BUY',
+                            main_net_inflow: 1500.25,
+                            risk_level: 'LOW'
+                        },
+                        {
+                            stock_code: '600030',
+                            stock_name: '中信证券',
+                            limit_direction: 'UP',
+                            composite_score: 82.5,
+                            investment_suggestion: 'BUY',
+                            main_net_inflow: 1200.6,
+                            risk_level: 'MEDIUM'
+                        },
+                        {
+                            stock_code: '000651',
+                            stock_name: '格力电器',
+                            limit_direction: 'UP',
+                            composite_score: 78.3,
+                            investment_suggestion: 'BUY',
+                            main_net_inflow: 980.4,
+                            risk_level: 'MEDIUM'
+                        },
+                        {
+                            stock_code: '600519',
+                            stock_name: '贵州茅台',
+                            limit_direction: 'DOWN',
+                            composite_score: 45.2,
+                            investment_suggestion: 'SELL',
+                            main_net_inflow: -500.3,
+                            risk_level: 'HIGH'
+                        }
+                    ];
+                };
+                
+                onMounted(() => {
+                    loadData();
+                    
+                    window.addEventListener('resize', () => {
+                        if (chart) {
+                            chart.resize();
+                        }
+                    });
+                });
+                
+                return {
+                    selectedDate,
+                    loading,
+                    stocks,
+                    alerts,
+                    summary,
+                    activeTab,
+                    filteredStocks,
+                    upStocks,
+                    downStocks,
+                    chartContainer,
+                    loadData,
+                    getScoreClass,
+                    getSuggestionClass,
+                    getSuggestionText,
+                    formatMoney
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

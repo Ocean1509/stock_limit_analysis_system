@@ -4,7 +4,7 @@
 SQLAlchemy ORM模型定义
 """
 
-from sqlalchemy import Column, Integer, String, DateTime, Date, Time, BigInteger, Numeric, Enum as SQLEnum, UniqueConstraint
+from sqlalchemy import Column, Integer, String, DateTime, Date, Time, BigInteger, Numeric, Enum as SQLEnum, UniqueConstraint, Text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.sql import func
 from datetime import datetime
@@ -183,18 +183,9 @@ class IndustrySectorData(Base):
     
     id = Column(BigInteger, primary_key=True, autoincrement=True, comment='主键ID')
     sector_name = Column(String(100), nullable=False, comment='板块名称')
-    seq_num = Column(Integer, comment='序号')
-    change_percent = Column(Numeric(6, 2), comment='涨跌幅%')
-    total_volume = Column(Numeric(20, 2), comment='总成交量')
-    total_turnover = Column(Numeric(20, 2), comment='总成交额')
-    net_inflow = Column(Numeric(20, 2), comment='净流入')
-    up_count = Column(Integer, default=0, comment='上涨家数')
-    down_count = Column(Integer, default=0, comment='下跌家数')
-    turnover_rate = Column(Numeric(6, 2), comment='换手率%')
     leader_stock = Column(String(100), comment='领涨股票')
-    leader_stock_price = Column(Numeric(10, 2), comment='领涨股票最新价')
-    leader_stock_change = Column(Numeric(6, 2), comment='领涨股票涨跌幅%')
-    request_date = Column(Date, comment='请求日期')
+    cons_num = Column(Integer, default=0, comment='成分股数量')
+    drive_event = Column(Text, comment='驱动事件')
     data_date = Column(Date, comment='数据日期')
     created_at = Column(DateTime, default=func.current_timestamp(), comment='创建时间')
     updated_at = Column(DateTime, default=func.current_timestamp(), onupdate=func.current_timestamp(), comment='更新时间')
@@ -211,21 +202,81 @@ class ConceptSectorData(Base):
     
     id = Column(BigInteger, primary_key=True, autoincrement=True, comment='主键ID')
     sector_name = Column(String(100), nullable=False, comment='板块名称')
-    seq_num = Column(Integer, comment='序号')
-    change_percent = Column(Numeric(6, 2), comment='涨跌幅%')
-    total_volume = Column(Numeric(20, 2), comment='总成交量')
-    total_turnover = Column(Numeric(20, 2), comment='总成交额')
-    net_inflow = Column(Numeric(20, 2), comment='净流入')
-    up_count = Column(Integer, default=0, comment='上涨家数')
-    down_count = Column(Integer, default=0, comment='下跌家数')
-    turnover_rate = Column(Numeric(6, 2), comment='换手率%')
     leader_stock = Column(String(100), comment='领涨股票')
-    leader_stock_price = Column(Numeric(10, 2), comment='领涨股票最新价')
-    leader_stock_change = Column(Numeric(6, 2), comment='领涨股票涨跌幅%')
-    request_date = Column(Date, comment='请求日期')
+    cons_num = Column(Integer, default=0, comment='成分股数量')
+    drive_event = Column(Text, comment='驱动事件')
     data_date = Column(Date, comment='数据日期')
     created_at = Column(DateTime, default=func.current_timestamp(), comment='创建时间')
     updated_at = Column(DateTime, default=func.current_timestamp(), onupdate=func.current_timestamp(), comment='更新时间')
     
     # 修改唯一约束，使用板块名称和数据日期
     __table_args__ = (UniqueConstraint('data_date', 'sector_name', name='uk_concept_data_date_sector_name'),)
+
+
+class IndustryFundFlowRank(Base):
+    """
+    行业板块资金流排名表模型
+    """
+    __tablename__ = 'industry_fund_flow_rank'
+    
+    id = Column(BigInteger, primary_key=True, autoincrement=True, comment='主键ID')
+    sector_name = Column(String(100), nullable=False, comment='行业板块名称')
+    change_percent = Column(Numeric(6, 2), comment='涨跌幅%')
+    net_inflow = Column(BigInteger, comment='净流入资金(元)')
+    total_inflow = Column(BigInteger, comment='总流入资金(元)')
+    total_outflow = Column(BigInteger, comment='总流出资金(元)')
+    lead_stock = Column(String(20), comment='领涨股票代码')
+    lead_stock_name = Column(String(100), comment='领涨股票名称')
+    stock_count = Column(Integer, default=0, comment='成分股数量')
+    avg_change = Column(Numeric(6, 2), comment='平均涨跌幅%')
+    data_date = Column(Date, comment='数据日期')
+    created_at = Column(DateTime, default=func.current_timestamp(), comment='创建时间')
+    updated_at = Column(DateTime, default=func.current_timestamp(), onupdate=func.current_timestamp(), comment='更新时间')
+    
+    __table_args__ = (UniqueConstraint('data_date', 'sector_name', name='uk_industry_fund_flow_date_name'),)
+
+
+class ConceptFundFlowRank(Base):
+    """
+    概念板块资金流排名表模型
+    """
+    __tablename__ = 'concept_fund_flow_rank'
+    
+    id = Column(BigInteger, primary_key=True, autoincrement=True, comment='主键ID')
+    sector_name = Column(String(100), nullable=False, comment='概念板块名称')
+    change_percent = Column(Numeric(6, 2), comment='涨跌幅%')
+    net_inflow = Column(BigInteger, comment='净流入资金(元)')
+    total_inflow = Column(BigInteger, comment='总流入资金(元)')
+    total_outflow = Column(BigInteger, comment='总流出资金(元)')
+    lead_stock = Column(String(20), comment='领涨股票代码')
+    lead_stock_name = Column(String(100), comment='领涨股票名称')
+    stock_count = Column(Integer, default=0, comment='成分股数量')
+    avg_change = Column(Numeric(6, 2), comment='平均涨跌幅%')
+    data_date = Column(Date, comment='数据日期')
+    created_at = Column(DateTime, default=func.current_timestamp(), comment='创建时间')
+    updated_at = Column(DateTime, default=func.current_timestamp(), onupdate=func.current_timestamp(), comment='更新时间')
+    
+    __table_args__ = (UniqueConstraint('data_date', 'sector_name', name='uk_concept_fund_flow_date_name'),)
+
+
+class RegionFundFlowRank(Base):
+    """
+    地域板块资金流排名表模型
+    """
+    __tablename__ = 'region_fund_flow_rank'
+    
+    id = Column(BigInteger, primary_key=True, autoincrement=True, comment='主键ID')
+    region_name = Column(String(100), nullable=False, comment='地域名称')
+    change_percent = Column(Numeric(6, 2), comment='涨跌幅%')
+    net_inflow = Column(BigInteger, comment='净流入资金(元)')
+    total_inflow = Column(BigInteger, comment='总流入资金(元)')
+    total_outflow = Column(BigInteger, comment='总流出资金(元)')
+    lead_stock = Column(String(20), comment='领涨股票代码')
+    lead_stock_name = Column(String(100), comment='领涨股票名称')
+    stock_count = Column(Integer, default=0, comment='成分股数量')
+    avg_change = Column(Numeric(6, 2), comment='平均涨跌幅%')
+    data_date = Column(Date, comment='数据日期')
+    created_at = Column(DateTime, default=func.current_timestamp(), comment='创建时间')
+    updated_at = Column(DateTime, default=func.current_timestamp(), onupdate=func.current_timestamp(), comment='更新时间')
+    
+    __table_args__ = (UniqueConstraint('data_date', 'region_name', name='uk_region_fund_flow_date_name'),)
